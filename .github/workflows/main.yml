@@ -1,0 +1,67 @@
+name: Windows RDP via Tailscale
+
+on:
+  workflow_dispatch:
+    inputs:
+      tailscale_auth_key:
+        description: 'Tailscale Auth Key (tskey-auth-...)'
+        required: true
+        type: string
+
+jobs:
+  rdp:
+    runs-on: windows-latest
+    timeout-minutes: 360  # Thời gian tối đa chạy máy (tính bằng phút, ở đây là 6 tiếng)
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure Core RDP Settings
+        run: |
+          # Bật Remote Desktop và tắt Network Level Authentication (NLA)
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 0 -Force
+          
+          # Cấu hình Windows Firewall cho phép port 3389
+          netsh advfirewall firewall delete rule name="RDP-Tailscale"
+          netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389
+          
+          # Khởi động lại dịch vụ RDP để áp dụng thay đổi
+          Restart-Service -Name TermService -Force
+
+      - name: Create RDP User
+        run: |
+          $Username = "adminuser"
+          $Password = "P@ssw0rd12345!Secure" # Bạn có thể đổi mật khẩu tùy ý ở đây
+          
+          # Tạo tài khoản Windows mới
+          New-LocalUser -Name $Username -Password (ConvertTo-SecureString $Password -AsPlainText -Force) -FullName "RDP Admin" -Description "GitHub Actions RDP User"
+          
+          # Thêm vào nhóm quản trị viên và Remote Desktop
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member $Username
+          Add-LocalGroupMember -Group "Administrators" -Member $Username
+          
+          Write-Host "=========================================="
+          Write-Host "THÔNG TIN ĐĂNG NHẬP RDP:"
+          Write-Host "Username: $Username"
+          Write-Host "Password: $Password"
+          Write-Host "=========================================="
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ github.event.inputs.tailscale_auth_key }}
+          version: latest
+          args: --unattended
+
+      - name: Keep Workflow Alive / Monitor RDP
+        run: |
+          Write-Host "Máy ảo RDP đã sẵn sàng và kết nối thành công qua Tailscale!"
+          Write-Host "Bạn có thể lấy IP Tailscale của máy ảo này từ bảng điều khiển Tailscale và dùng Remote Desktop Connection để kết nối."
+          
+          # Vòng lặp giữ cho workflow không bị tắt đột ngột
+          while ($true) {
+              Start-Sleep -Seconds 60
+          }
