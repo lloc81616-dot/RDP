@@ -9,11 +9,20 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: 1. Tao tai khoan Admin va bat RDP
+      - name: 1. Tat chinh sach mat khau phuc tap, tao tai khoan Admin va bat RDP
         run: |
-          net user Admin 1234 /add /y
-          net localgroup Administrators Admin /add
-          wmic useraccount where "name='Admin'" set PasswordExpires=FALSE
+          # Xuat cau hinh bao mat, tat yeu cau mat khau phuc tap va do dai toi thieu
+          secedit /export /cfg C:\secpol.cfg
+          (Get-Content C:\secpol.cfg) -replace "PasswordComplexity = 1", "PasswordComplexity = 0" -replace "MinimumPasswordLength = \d+", "MinimumPasswordLength = 1" | Set-Content C:\secpol.cfg
+          secedit /configure /db C:\Windows\security\local.sdb /cfg C:\secpol.cfg /areas SECURITYPOLICY
+          Remove-Item C:\secpol.cfg -Force
+
+          # Tao tai khoan Admin voi mat khau 1234 va dat khong bao gio het han
+          $SecurePassword = ConvertTo-SecureString "1234" -AsPlainText -Force
+          New-LocalUser -Name "Admin" -Password $SecurePassword -FullName "Admin" -PasswordNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "Admin"
+
+          # Bat Remote Desktop va mo tuong lua
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -value 1
